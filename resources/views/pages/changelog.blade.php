@@ -25,6 +25,31 @@
                 <div class="ts basic segment">
                     <!-- 標題 -->
                     <h2 class="ts dividing header">
+                        v4.4.0
+                    </h2>
+                    <!-- / 標題 -->
+                    <div class="ts large compact basic fitted secondary message">
+                        <div class="header">全新功能上線</div>
+                        <ul>
+                            <li>商品頁全新改版，照逛商品的順序重新排列</li>
+                            <li>新增「穿搭統計」：最多人穿的顏色、尺寸、男女比例、身高分布與常見搭配，還有不同身高穿的尺寸表</li>
+                            <li>新增「社群人氣話題」標籤與清單頁</li>
+                            <li>商品實照補上官網全部照片與影片，也收進日本版的照片與影片</li>
+                        </ul>
+                        <div class="header">功能優化</div>
+                        <ul>
+                            <li>同一則穿搭只顯示一次，不再重複</li>
+                            <li>照片和影片都能點開放大、左右切換</li>
+                            <li>商品資訊補上產地、材質與洗滌方式，圖片與資訊會定期更新</li>
+                            <li>商品卡片的標籤更簡潔</li>
+                        </ul>
+                    </div>
+                </div>
+                <!-- / 文章 -->
+                <!-- 文章 -->
+                <div class="ts basic segment">
+                    <!-- 標題 -->
+                    <h2 class="ts dividing header">
                         v4.3.0
                     </h2>
                     <!-- / 標題 -->
