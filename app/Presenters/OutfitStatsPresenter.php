@@ -4,6 +4,7 @@ namespace App\Presenters;
 
 use App\Models\HmallProduct;
 use App\Services\OutfitStatsService;
+use App\Support\ColorName;
 
 /**
  * 把快取裡的穿搭統計整理成商品頁的幾張卡片，每列是名稱與占比。
@@ -75,11 +76,11 @@ class OutfitStatsPresenter
     public function cards(HmallProduct $product, array $stats): array
     {
         $outfits = $stats['outfits'];
-        $colorNames = $this->colorNames($product);
+        $colorNames = ColorName::fromStyleText($product->style_text);
 
         $cards = [
             $this->card('最多人穿的顏色', $outfits, $stats['colored_outfits'], array_map(
-                fn (array $color) => [$colorNames[$color['code']] ?? "色號 {$color['code']}", $color['count']],
+                fn (array $color) => [ColorName::label($color['code'], $colorNames), $color['count']],
                 $stats['colors']
             )),
             $this->sizeCard($outfits, $stats['sizes'] ?? [], $stats['sized_outfits'] ?? 0),
@@ -234,24 +235,5 @@ class OutfitStatsPresenter
         }
 
         return "{$color} {$categoryName}";
-    }
-
-    /**
-     * 官網的色名（例如「03 GRAY」），以色號為鍵。
-     *
-     * @return array<string, string>
-     */
-    private function colorNames(HmallProduct $product): array
-    {
-        $names = [];
-
-        foreach (json_decode((string) $product->style_text, true) ?: [] as $text) {
-            $colorCode = strtok((string) $text, ' ');
-            if ($colorCode !== false) {
-                $names[$colorCode] = $text;
-            }
-        }
-
-        return $names;
     }
 }
