@@ -17,6 +17,11 @@ class ColorNameTest extends TestCase
         );
     }
 
+    public function test_a_name_that_only_repeats_the_code_is_not_a_name(): void
+    {
+        $this->assertSame([83 => '83 Bronze'], ColorName::fromStyleText('["82 82", "474226 / 91 91", "83 Bronze"]'));
+    }
+
     #[DataProvider('emptyStyleTexts')]
     public function test_a_product_without_color_names_has_none(?string $styleText): void
     {
@@ -37,10 +42,11 @@ class ColorNameTest extends TestCase
     public static function labels(): array
     {
         return [
-            '商品自己的色名優先' => ['09', ['09' => '09 INK'], '09 INK'],
+            '單色用共用的色名，不照抄商品上缺字的' => ['50', ['50' => '50 LIGHT GREE'], '50 LIGHT GREEN'],
+            '花色用商品自己的色名' => ['85', ['85' => '85 Other'], '85 Other'],
             '這件不賣了，用各商品共用的色名' => ['09', ['03' => '03 GRAY'], '09 BLACK'],
             '開頭不是 0 的色號' => ['69', [], '69 NAVY'],
-            '花色的編號各商品不同，保留色號' => ['85', [], '色號 85'],
+            '花色在商品上沒有名字，保留色號' => ['85', [], '色號 85'],
             '沒看過的色號' => ['20', [], '色號 20'],
         ];
     }
