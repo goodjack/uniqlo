@@ -45,7 +45,7 @@ class OutfitStatsSectionTest extends TestCase
         // 全部則數跟各卡的分母刻意不同，卡片用錯分母時百分比就對不上
         Cache::forever('hmall_product:outfit_stats:360889', [
             'outfits' => 60,
-            'colors' => [['code' => '03', 'count' => 14], ['code' => '44', 'count' => 13], ['code' => '99', 'count' => 1]],
+            'colors' => [['code' => '03', 'count' => 14], ['code' => '44', 'count' => 13], ['code' => '09', 'count' => 2], ['code' => '99', 'count' => 1]],
             'colored_outfits' => 50,
             'genders' => ['women' => 47, 'men' => 3],
             'heights' => [['from' => 150, 'count' => 10], ['from' => 155, 'count' => 19], ['from' => 160, 'count' => 21]],
@@ -59,8 +59,8 @@ class OutfitStatsSectionTest extends TestCase
 
         $this->assertStringContainsString('60 則', $page);
         $this->assertSame([
-            // 顏色用官網的色名，現在不賣的顏色只寫色號
-            '最多人穿的顏色' => ['03 GRAY' => '28%', '44 YELLOW' => '26%', '色號 99' => '2%'],
+            // 現在不賣的顏色用各商品共用的色名，叫不出名字的才寫色號
+            '最多人穿的顏色' => ['03 GRAY' => '28%', '44 YELLOW' => '26%', '09 BLACK' => '4%', '色號 99' => '2%'],
             '男女比例' => ['女' => '94%', '男' => '6%'],
             '身高分布' => ['150–154 公分' => '20%', '155–159 公分' => '38%', '160–164 公分' => '42%'],
             // 搭配品類以全部則數為分母
