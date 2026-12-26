@@ -5,8 +5,8 @@ namespace App\Support;
 /**
  * 官網的色名，連同色號一起顯示（例如「03 GRAY」）。
  *
- * 商品只列現在在賣的顏色，穿搭裡常有已經不賣的。單色的色號在各商品叫同一個名字，
- * 查得到就補上；80 以後是花色，各商品不同，叫不出名字時只寫色號。
+ * 單色的色號在各商品叫同一個名字，先查共用的對照：商品只列現在在賣的顏色，穿搭裡常有已經不賣的，
+ * 商品上的色名偶爾也會缺字。80 以後是花色，各商品不同，用商品自己的色名，叫不出名字時只寫色號。
  */
 final class ColorName
 {
@@ -30,7 +30,8 @@ final class ColorName
     ];
 
     /**
-     * 商品自己列的色名，以色號為鍵。併了好幾個貨號的商品，官網會在前面多寫貨號（「482181 / 09 BLACK」），不顯示。
+     * 商品自己列的色名，以色號為鍵。併了好幾個貨號的商品，官網會在前面多寫貨號（「482181 / 09 BLACK」），不顯示；
+     * 只是重複色號的（「82 82」）不算色名。
      *
      * @return array<string, string>
      */
@@ -39,7 +40,7 @@ final class ColorName
         $names = [];
 
         foreach (json_decode((string) $styleText, true) ?: [] as $text) {
-            if (preg_match('/^(?:\d+ \/ )?((\d{2}) .+)$/', (string) $text, $matches)) {
+            if (preg_match('/^(?:\d+ \/ )?((\d{2}) (?!\2$).+)$/', (string) $text, $matches)) {
                 $names[$matches[2]] = $matches[1];
             }
         }
@@ -52,7 +53,10 @@ final class ColorName
      */
     public static function label(string $code, array $ownNames): string
     {
-        return $ownNames[$code]
-            ?? (isset(self::STANDARD[$code]) ? "{$code} ".self::STANDARD[$code] : "色號 {$code}");
+        if (isset(self::STANDARD[$code])) {
+            return "{$code} ".self::STANDARD[$code];
+        }
+
+        return $ownNames[$code] ?? "色號 {$code}";
     }
 }
