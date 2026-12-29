@@ -8,14 +8,15 @@
     ],
     "license": "MIT",
     "require": {
-        "php": "^8.1",
+        "php": "^8.3",
         "doctrine/dbal": "^3.6",
         "guzzlehttp/guzzle": "^7.2",
         "laravel/framework": "^10.10",
         "laravel/sanctum": "^3.3",
         "laravel/tinker": "^2.8",
+        "sentry/sentry-laravel": "^4.31",
         "spatie/laravel-analytics": "^5.5",
-        "spatie/laravel-sitemap": "^6.3"
+        "spatie/laravel-sitemap": "^7"
     },
     "require-dev": {
         "barryvdh/laravel-debugbar": "^3.8",
@@ -61,6 +62,19 @@
     },
     "config": {
         "optimize-autoloader": true,
+        "platform": {
+            "php": "8.3.0"
+        },
+        "policy": {
+            "advisories": {
+                "ignore-id": {
+                    "PKSA-yxbx-3c9s-cjt9": "本專案沒有使用受影響的功能；升級框架到含修正的版本時拿掉這筆。",
+                    "PKSA-d5tc-s1qs-h781": "本專案沒有使用受影響的功能；升級框架到含修正的版本時拿掉這筆。",
+                    "PKSA-m5cs-t1y6-qpcs": "本專案沒有使用受影響的功能；升級框架到含修正的版本時拿掉這筆。",
+                    "PKSA-mdq4-51ck-6kdq": "本專案沒有使用受影響的功能；日後加入寄信給使用者的功能前要重新評估，升級框架到含修正的版本時拿掉這筆。"
+                }
+            }
+        },
         "preferred-install": "dist",
         "sort-packages": true,
         "allow-plugins": {
