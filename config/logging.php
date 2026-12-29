@@ -1,6 +1,7 @@
 <?php
 
 use Monolog\Handler\NullHandler;
+use Monolog\Handler\RotatingFileHandler;
 use Monolog\Handler\StreamHandler;
 use Monolog\Handler\SyslogUdpHandler;
 use Monolog\Processor\PsrLogMessageProcessor;
@@ -71,6 +72,21 @@ return [
             'level' => env('LOG_LEVEL', 'debug'),
             'days' => 14,
             'replace_placeholders' => true,
+        ],
+
+        // 每月一個檔（laravel-2026-11.log），maxFiles 0 代表舊檔不刪
+        'monthly' => [
+            'driver' => 'monolog',
+            'level' => env('LOG_LEVEL', 'debug'),
+            'handler' => RotatingFileHandler::class,
+            'with' => [
+                'filename' => storage_path('logs/laravel.log'),
+                'maxFiles' => 0,
+                'dateFormat' => RotatingFileHandler::FILE_PER_MONTH,
+                // 每月第一筆 log 會建新檔，讓同群組的帳號也能接著寫
+                'filePermission' => 0664,
+            ],
+            'processors' => [PsrLogMessageProcessor::class],
         ],
 
         'slack' => [
