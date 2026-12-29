@@ -1,4 +1,5 @@
 {
+    "name": "uniqlo",
     "private": true,
     "type": "module",
     "scripts": {
