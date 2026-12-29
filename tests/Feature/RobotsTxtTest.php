@@ -67,6 +67,8 @@ class RobotsTxtTest extends TestCase
 
         foreach (['Googlebot', 'Bingbot', 'Applebot', 'facebookexternalhit'] as $agent) {
             $this->assertTrue($this->robotsAllows($agent, '/hmall-products/u990001'), $agent);
+            // 沒列名時 robotsAllows() 一律回傳 true，這條確認它真的在放行群組裡
+            $this->assertFalse($this->robotsAllows($agent, '/favorites/cards'), $agent);
         }
     }
 
