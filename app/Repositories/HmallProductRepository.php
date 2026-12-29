@@ -241,19 +241,32 @@ class HmallProductRepository extends Repository
             ->get();
     }
 
+    /**
+     * 先只讀索引算出名次，進榜的才去讀商品資料。
+     */
     public function getCommonlyStyledHmallProducts(HmallProduct $hmallProduct, int $limit = 6): Collection
     {
-        $select = self::SELECT_COLUMNS_FOR_LIST;
-        $select[] = DB::raw('count(distinct '.StyleHint::outfitKeySql().') as count');
+        $count = 'count(distinct '.StyleHint::outfitKeySql().')';
 
-        return HmallProduct::select($select)
-            ->join('style_hint_items as items', 'hmall_products.code', '=', 'items.code')
+        // 查詢提示要緊接在 select 後面才有作用
+        // items 要指定索引，避免資料庫改選只有穿搭編號的索引，每一筆都得回去讀整列
+        $ranked = DB::table('style_hint_items as items')
+            ->selectRaw('/*+ INDEX(items `style_hint_items_style_hint_id_code_original_product_id_unique`) '.StyleHint::OUTFIT_KEY_INDEX_HINT.' */ `hmall_products`.`id`')
+            ->selectRaw("{$count} as `count`")
+            ->selectRaw("rank() over (order by {$count} desc) as `position`")
+            ->join('hmall_products', 'hmall_products.code', '=', 'items.code')
             ->join('style_hint_items as related_items', 'items.style_hint_id', '=', 'related_items.style_hint_id')
             ->join('style_hints', 'style_hints.id', '=', 'items.style_hint_id')
             ->where('related_items.code', $hmallProduct->code)
             ->where('hmall_products.code', '<>', $hmallProduct->code)
-            ->groupBy('hmall_products.id')
-            ->orderByDesc('count')
+            ->groupBy('hmall_products.id');
+
+        return HmallProduct::select(self::SELECT_COLUMNS_FOR_LIST)
+            ->addSelect('ranked.count')
+            ->joinSub($ranked, 'ranked', 'ranked.id', '=', 'hmall_products.id')
+            // 同票的名次相同、全部留著，由下面的評論數決定誰進榜
+            ->where('ranked.position', '<=', $limit)
+            ->orderByDesc('ranked.count')
             ->orderByDesc('hmall_products.evaluation_count')
             ->orderByDesc('hmall_products.id')
             ->take($limit)
