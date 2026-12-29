@@ -249,6 +249,7 @@ class HmallProductRepository extends Repository
         $count = 'count(distinct '.StyleHint::outfitKeySql().')';
 
         // 查詢提示要緊接在 select 後面才有作用
+        // items 要指定索引，避免資料庫改選只有穿搭編號的索引，每一筆都得回去讀整列
         $ranked = DB::table('style_hint_items as items')
             ->selectRaw('/*+ INDEX(items `style_hint_items_style_hint_id_code_original_product_id_unique`) '.StyleHint::OUTFIT_KEY_INDEX_HINT.' */ `hmall_products`.`id`')
             ->selectRaw("{$count} as `count`")
