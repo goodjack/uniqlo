@@ -3,17 +3,23 @@
 namespace Tests\Feature;
 
 use Illuminate\Contracts\Http\Kernel;
+use Illuminate\Database\QueryException;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
 use RuntimeException;
 use Sentry\Breadcrumb;
 use Sentry\ClientBuilder;
 use Sentry\Event;
+use Sentry\EventType;
 use Sentry\Laravel\Http\SetRequestIpMiddleware;
 use Sentry\Laravel\Http\SetRequestMiddleware;
 use Sentry\Laravel\Integration;
 use Sentry\Options;
+use Sentry\SentrySdk;
 use Sentry\Serializer\PayloadSerializer;
 use Sentry\State\HubInterface;
+use Sentry\Tracing\TransactionContext;
 use Sentry\Transport\Result;
 use Sentry\Transport\ResultStatus;
 use Sentry\Transport\TransportInterface;
@@ -47,6 +53,14 @@ class ErrorTrackingTest extends TestCase
         $this->addToAssertionCount(1);
     }
 
+    public function test_reporting_gives_up_quickly_when_the_service_is_unreachable(): void
+    {
+        $options = $this->app->make(HubInterface::class)->getClient()->getOptions();
+
+        $this->assertEquals(1, $options->getHttpConnectTimeout());
+        $this->assertEquals(2, $options->getHttpTimeout());
+    }
+
     public function test_cookies_ip_body_and_credentials_are_not_sent(): void
     {
         $transport = $this->fakeTransport();
@@ -64,6 +78,7 @@ class ErrorTrackingTest extends TestCase
                 'HTTP_AUTHORIZATION' => 'Bearer abc',
                 'HTTP_X_FORWARDED_FOR' => '198.51.100.7',
                 'HTTP_USER_AGENT' => 'TestAgent',
+                'HTTP_REFERER' => 'https://example.test/list?q=referer-word',
             ],
         )->assertStatus(500);
 
@@ -72,7 +87,9 @@ class ErrorTrackingTest extends TestCase
         $request = $event->getRequest();
         $sent = json_encode([$request, $event->getUser()?->getIpAddress()]);
 
-        $this->assertStringContainsString('/__test/boom', $request['url']);
+        $this->assertStringEndsWith('/__test/boom', $request['url']);
+        $this->assertArrayNotHasKey('query_string', $request);
+        $this->assertSame(['https://example.test/list'], $request['headers']['referer']);
         $this->assertArrayNotHasKey('cookies', $request);
         $this->assertArrayNotHasKey('data', $request);
         $this->assertArrayNotHasKey('env', $request);
@@ -81,9 +98,49 @@ class ErrorTrackingTest extends TestCase
         $this->assertSame(['[Filtered]'], $request['headers']['authorization']);
         $this->assertSame(['[Filtered]'], $request['headers']['x-forwarded-for']);
 
-        foreach (['session-value', 'Bearer abc', '203.0.113.9', '198.51.100.7', 'secret note'] as $value) {
+        foreach (['session-value', 'Bearer abc', '203.0.113.9', '198.51.100.7', 'secret note', 'shirt', 'referer-word'] as $value) {
             $this->assertStringNotContainsString($value, $sent);
         }
+    }
+
+    /**
+     * 沒設定憑證網址時也要生效。值用亂數產生，才不會從堆疊附帶的原始碼片段裡誤判。
+     */
+    public function test_database_errors_are_sent_with_placeholders_instead_of_values(): void
+    {
+        $transport = $this->fakeTransport();
+        $this->enableSentryWithDsn($transport);
+        $duplicate = Str::random(16);
+        $searched = Str::random(16);
+
+        DB::statement('CREATE TEMPORARY TABLE error_tracking_probe (name VARCHAR(32) PRIMARY KEY)');
+        DB::table('error_tracking_probe')->insert(['name' => $duplicate]);
+
+        $queries = [
+            fn () => DB::table('error_tracking_probe')->insert(['name' => $duplicate]),
+            fn () => DB::select('select * from error_tracking_missing where name = ?', [$searched]),
+        ];
+
+        foreach ($queries as $query) {
+            try {
+                $query();
+            } catch (QueryException $e) {
+                report($e);
+            }
+        }
+
+        $this->assertCount(2, $transport->events);
+        [$duplicateError, $missingTableError] = $transport->events;
+
+        $this->assertSame(
+            ['SQLSTATE[23000] (1062), SQL: insert into `error_tracking_probe` (`name`) values (?)', 'SQLSTATE[23000] (1062)'],
+            array_map(fn ($exception) => $exception->getValue(), $duplicateError->getExceptions()),
+        );
+        $this->assertStringContainsString('where name = ?', $missingTableError->getExceptions()[0]->getValue());
+
+        $payload = $this->serialize($duplicateError).$this->serialize($missingTableError);
+        $this->assertStringNotContainsString($duplicate, $payload);
+        $this->assertStringNotContainsString($searched, $payload);
     }
 
     public function test_urls_that_act_as_credentials_are_not_sent(): void
@@ -115,11 +172,34 @@ class ErrorTrackingTest extends TestCase
         }
 
         $this->assertCount(1, $transport->events);
-        $payload = (new PayloadSerializer(new Options))->serialize($transport->events[0]);
+        $payload = $this->serialize($transport->events[0]);
 
         $this->assertStringContainsString('Connection failed for [Filtered]', $payload);
         $this->assertStringNotContainsString('webhook-token', $payload);
         $this->assertStringNotContainsString('heartbeat-token', $payload);
+    }
+
+    public function test_performance_events_go_through_the_same_scrubbing(): void
+    {
+        $heartbeat = 'https://ping.example.test/heartbeat-token';
+        config([
+            'app.schedule_heartbeat.start_url' => $heartbeat,
+            'sentry.traces_sample_rate' => 1.0,
+        ]);
+        $transport = $this->fakeTransport();
+        $this->enableSentryWithDsn($transport);
+
+        Integration::addBreadcrumb(new Breadcrumb(
+            Breadcrumb::LEVEL_INFO,
+            Breadcrumb::TYPE_DEFAULT,
+            'log.info',
+            "Pinged {$heartbeat}",
+        ));
+        SentrySdk::getCurrentHub()->startTransaction(TransactionContext::make()->setName('probe')->setOp('test'))->finish();
+
+        $this->assertCount(1, $transport->events);
+        $this->assertEquals(EventType::transaction(), $transport->events[0]->getType());
+        $this->assertStringNotContainsString('heartbeat-token', $this->serialize($transport->events[0]));
     }
 
     /**
@@ -139,6 +219,11 @@ class ErrorTrackingTest extends TestCase
         $kernel = $this->app->make(Kernel::class);
         $kernel->pushMiddleware(SetRequestMiddleware::class);
         $kernel->pushMiddleware(SetRequestIpMiddleware::class);
+    }
+
+    private function serialize(Event $event): string
+    {
+        return (new PayloadSerializer(new Options))->serialize($event);
     }
 
     private function fakeTransport(): TransportInterface
