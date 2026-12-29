@@ -31,7 +31,7 @@ return [
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/options/#sample_rate
     'sample_rate' => env('SENTRY_SAMPLE_RATE') === null ? 1.0 : (float) env('SENTRY_SAMPLE_RATE'),
 
-    // 效能追蹤預設關閉；要開再設很低的比例
+    // 效能追蹤預設關閉；要開再設很低的比例。開啟後，請求若帶著上游的取樣決定會照它，這個比例不是上限
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/options/#traces_sample_rate
     'traces_sample_rate' => env('SENTRY_TRACES_SAMPLE_RATE') === null ? null : (float) env('SENTRY_TRACES_SAMPLE_RATE'),
 
@@ -57,11 +57,13 @@ return [
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/options/#send_default_pii
     'send_default_pii' => false,
 
-    // 明確列出要收什麼：不收使用者 IP、Cookie、請求內容、SQL 參數與堆疊裡的函式參數；
+    // 明確列出要收什麼：不收使用者 IP、Cookie、請求內容、查詢參數、SQL 參數與堆疊裡的函式參數；
+    // 網址與 Referer 去掉查詢參數，路徑照送（搜尋頁路徑裡的關鍵字會留著，查錯要用）；
     // 請求標頭只保留排查用得到的幾個，其餘標頭（含認證資訊）的值一律以 [Filtered] 取代
     'data_collection' => [
         'user_info' => false,
         'cookies' => ['mode' => 'off'],
+        'url_query_params' => ['mode' => 'off'],
         'http_headers' => [
             'request' => [
                 'mode' => 'allowList',
@@ -75,6 +77,11 @@ return [
     ],
 
     'before_send' => [SentryEventScrubber::class, 'beforeSend'],
+    'before_send_transaction' => [SentryEventScrubber::class, 'beforeSend'],
+
+    // 回報例外時會當場等送出完成，連不上時別拖住請求或批次
+    'http_connect_timeout' => 1,
+    'http_timeout' => 2,
 
     // @see: https://docs.sentry.io/platforms/php/guides/laravel/configuration/options/#ignore_exceptions
     // 'ignore_exceptions' => [],
@@ -90,8 +97,8 @@ return [
 
     // Breadcrumb specific configuration
     'breadcrumbs' => [
-        // Capture Laravel logs as breadcrumbs
-        'logs' => env('SENTRY_BREADCRUMBS_LOGS_ENABLED', true),
+        // log 的內容與附帶資料可能帶著資料值，預設不記
+        'logs' => env('SENTRY_BREADCRUMBS_LOGS_ENABLED', false),
 
         // Capture Laravel cache events (hits, writes etc.) as breadcrumbs
         'cache' => env('SENTRY_BREADCRUMBS_CACHE_ENABLED', true),
