@@ -7,6 +7,7 @@ use Illuminate\Database\QueryException;
 use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Str;
+use Illuminate\View\ViewException;
 use RuntimeException;
 use Sentry\Breadcrumb;
 use Sentry\ClientBuilder;
@@ -118,29 +119,63 @@ class ErrorTrackingTest extends TestCase
 
         $queries = [
             fn () => DB::table('error_tracking_probe')->insert(['name' => $duplicate]),
-            fn () => DB::select('select * from error_tracking_missing where name = ?', [$searched]),
+            function () use ($searched) {
+                try {
+                    DB::select('select * from error_tracking_missing where name = ?', [$searched]);
+                } catch (QueryException $e) {
+                    // 照 Laravel 包畫面錯誤的方式：外層訊息是原始訊息後面接上畫面路徑
+                    throw new ViewException($e->getMessage().' (View: probe.blade.php)', 0, 1, $e->getFile(), $e->getLine(), $e);
+                }
+            },
         ];
 
+        // 直接交給 Sentry：開發環境的 Ignition 會在 report() 時把畫面錯誤換成自己的格式
         foreach ($queries as $query) {
             try {
                 $query();
-            } catch (QueryException $e) {
-                report($e);
+            } catch (QueryException|ViewException $e) {
+                SentrySdk::getCurrentHub()->captureException($e);
             }
         }
 
         $this->assertCount(2, $transport->events);
-        [$duplicateError, $missingTableError] = $transport->events;
+        [$duplicateError, $viewError] = $transport->events;
 
         $this->assertSame(
             ['SQLSTATE[23000] (1062), SQL: insert into `error_tracking_probe` (`name`) values (?)', 'SQLSTATE[23000] (1062)'],
             array_map(fn ($exception) => $exception->getValue(), $duplicateError->getExceptions()),
         );
-        $this->assertStringContainsString('where name = ?', $missingTableError->getExceptions()[0]->getValue());
+        $this->assertSame(
+            'SQLSTATE[42S02] (1146), SQL: select * from error_tracking_missing where name = ? (View: probe.blade.php)',
+            $viewError->getExceptions()[0]->getValue(),
+        );
 
-        $payload = $this->serialize($duplicateError).$this->serialize($missingTableError);
+        $payload = $this->serialize($duplicateError).$this->serialize($viewError);
         $this->assertStringNotContainsString($duplicate, $payload);
         $this->assertStringNotContainsString($searched, $payload);
+    }
+
+    public function test_data_attached_to_an_exception_is_not_sent(): void
+    {
+        $transport = $this->fakeTransport();
+        $this->enableSentryWithDsn($transport);
+        $input = Str::random(16);
+
+        report(new class($input) extends RuntimeException
+        {
+            public function __construct(private string $input)
+            {
+                parent::__construct('boom');
+            }
+
+            public function context(): array
+            {
+                return ['input' => $this->input];
+            }
+        });
+
+        $this->assertCount(1, $transport->events);
+        $this->assertStringNotContainsString($input, $this->serialize($transport->events[0]));
     }
 
     public function test_urls_that_act_as_credentials_are_not_sent(): void
