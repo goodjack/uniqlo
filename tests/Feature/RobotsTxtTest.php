@@ -48,23 +48,35 @@ class RobotsTxtTest extends TestCase
         $this->assertContains("/social-img/{$post->id}.jpg", $paths);
 
         foreach (array_unique($paths) as $path) {
-            $this->assertTrue($this->googlebotAllows($path), $path);
+            $this->assertTrue($this->robotsAllows('Googlebot', $path), $path);
         }
     }
 
     public function test_googlebot_can_read_the_favorites_page_noindex_but_not_its_data_endpoint(): void
     {
-        $this->assertTrue($this->googlebotAllows('/favorites'));
-        $this->assertFalse($this->googlebotAllows('/favorites/cards'));
+        $this->assertTrue($this->robotsAllows('Googlebot', '/favorites'));
+        $this->assertFalse($this->robotsAllows('Googlebot', '/favorites/cards'));
+    }
+
+    public function test_named_ai_crawlers_are_disallowed_while_search_and_preview_bots_are_not(): void
+    {
+        foreach (['ExaSearchBot', 'Amzn-SearchBot', 'Meta-WebIndexer', 'GPTBot', 'ClaudeBot', 'meta-externalagent', 'Amazonbot', 'Google-Extended', 'Applebot-Extended', 'CCBot'] as $agent) {
+            $this->assertFalse($this->robotsAllows($agent, '/'), $agent);
+            $this->assertFalse($this->robotsAllows($agent, '/hmall-products/u990001'), $agent);
+        }
+
+        foreach (['Googlebot', 'Bingbot', 'Applebot', 'facebookexternalhit'] as $agent) {
+            $this->assertTrue($this->robotsAllows($agent, '/hmall-products/u990001'), $agent);
+        }
     }
 
     /**
-     * Google 的判法：Googlebot 那一組裡最長的符合規則勝出，一樣長時 Allow 勝。
+     * Google 的判法：點名該爬蟲的那一組裡最長的符合規則勝出，一樣長時 Allow 勝。
      */
-    private function googlebotAllows(string $path): bool
+    private function robotsAllows(string $agent, string $path): bool
     {
         $best = ['length' => -1, 'allow' => true];
-        $inGooglebotGroup = false;
+        $inAgentGroup = false;
         $groupHasRules = false;
 
         foreach (file(public_path('robots.txt'), FILE_IGNORE_NEW_LINES) as $line) {
@@ -75,10 +87,10 @@ class RobotsTxtTest extends TestCase
 
             if ($field === 'user-agent') {
                 if ($groupHasRules) {
-                    $inGooglebotGroup = false;
+                    $inAgentGroup = false;
                     $groupHasRules = false;
                 }
-                $inGooglebotGroup = $inGooglebotGroup || strcasecmp($m[2], 'Googlebot') === 0;
+                $inAgentGroup = $inAgentGroup || strcasecmp($m[2], $agent) === 0;
 
                 continue;
             }
@@ -86,7 +98,7 @@ class RobotsTxtTest extends TestCase
             $groupHasRules = true;
             $regex = '#^'.str_replace(['\*', '\$'], ['.*', '$'], preg_quote($m[2], '#')).'#';
 
-            if ($inGooglebotGroup && $m[2] !== '' && preg_match($regex, $path)) {
+            if ($inAgentGroup && $m[2] !== '' && preg_match($regex, $path)) {
                 $length = strlen($m[2]);
                 if ($length > $best['length'] || ($length === $best['length'] && $field === 'allow')) {
                     $best = ['length' => $length, 'allow' => $field === 'allow'];

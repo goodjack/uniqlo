@@ -32,6 +32,18 @@ Allow: /js/
 Allow: /icons/
 Allow: /social-img/
 
+User-agent: ExaSearchBot
+User-agent: Amzn-SearchBot
+User-agent: Meta-WebIndexer
+User-agent: GPTBot
+User-agent: ClaudeBot
+User-agent: meta-externalagent
+User-agent: Amazonbot
+User-agent: Google-Extended
+User-agent: Applebot-Extended
+User-agent: CCBot
+Disallow: /
+
 User-agent: *
 Disallow: /
 
