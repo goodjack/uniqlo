@@ -5,6 +5,7 @@ namespace Tests\Unit\Repositories;
 use App\Models\HmallProduct;
 use App\Repositories\HmallProductRepository;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
@@ -72,6 +73,54 @@ class HmallProductStyleHintDedupTest extends TestCase
         $this->assertSame([2, 1], $products->pluck('count')->map(fn ($count) => (int) $count)->all());
     }
 
+    public function test_commonly_styled_products_with_the_same_count_prefer_more_reviews_then_the_newest(): void
+    {
+        $product = $this->createProduct('450001');
+        $mostShared = $this->createProduct('450002');
+        $fewReviews = $this->createProduct('450003', ['evaluation_count' => 5]);
+        $manyReviews = $this->createProduct('450004', ['evaluation_count' => 900]);
+        $older = $this->createProduct('450005', ['evaluation_count' => 50]);
+        // 同一個代號的兩件商品各自算一件
+        $newer = $this->createProduct('450005', ['evaluation_count' => 50, 'product_code' => 'u450005-2']);
+        $noReviews = $this->createProduct('450006', ['evaluation_count' => null]);
+        // 999999 沒有對應的商品，不佔名次
+        $this->seedOutfit(1, 'tw', '900', ['450001', '450002', '450003', '999999']);
+        $this->seedOutfit(2, 'tw', '901', ['450001', '450002', '450004', '999999']);
+        $this->seedOutfit(3, 'tw', '902', ['450001', '450005', '450006', '999999']);
+
+        $repository = app(HmallProductRepository::class);
+
+        $this->assertSame(
+            [$mostShared->id, $manyReviews->id, $newer->id, $older->id, $fewReviews->id, $noReviews->id],
+            $repository->getCommonlyStyledHmallProducts($product)->pluck('id')->all()
+        );
+        // 名額只夠放一部分同票的商品時，照評論數挑
+        $this->assertSame(
+            [$mostShared->id, $manyReviews->id],
+            $repository->getCommonlyStyledHmallProducts($product, 2)->pluck('id')->all()
+        );
+    }
+
+    public function test_counting_outfits_reads_only_indexes(): void
+    {
+        $product = $this->createProduct('450001');
+        $this->createProduct('450002');
+        foreach (range(1, 30) as $id) {
+            $this->seedOutfit($id, 'tw', "a{$id}", ['450001', '450002']);
+        }
+        $repository = app(HmallProductRepository::class);
+
+        // 只需要編號，不該讀整列穿搭
+        foreach (['getCommonlyStyledHmallProducts', 'getStyleHintCount'] as $method) {
+            $plans = $this->explainQueries(fn () => $repository->{$method}($product));
+
+            foreach ($plans->whereIn('table', ['items', 'related_items', 'style_hints']) as $plan) {
+                $this->assertMatchesRegularExpression('/Using index(;|$)/', (string) $plan->Extra, "{$method} 的 {$plan->table} 用 {$plan->key} 讀了整列");
+            }
+            $this->assertContains('style_hints', $plans->pluck('table'));
+        }
+    }
+
     public function test_top_wearing_ranks_by_distinct_outfits_over_the_threshold(): void
     {
         $inflated = $this->createProduct('450001');
@@ -107,6 +156,20 @@ class HmallProductStyleHintDedupTest extends TestCase
     }
 
     /**
+     * @return Collection<int, object>
+     */
+    private function explainQueries(callable $callback): Collection
+    {
+        DB::enableQueryLog();
+        $callback();
+        $queries = DB::getQueryLog();
+        DB::disableQueryLog();
+        DB::flushQueryLog();
+
+        return collect($queries)->flatMap(fn (array $query) => DB::select("explain {$query['query']}", $query['bindings']));
+    }
+
+    /**
      * @param  array<int, string>  $codes
      * @param  array<int, string>  $colors
      */
@@ -130,9 +193,9 @@ class HmallProductStyleHintDedupTest extends TestCase
         }
     }
 
-    private function createProduct(string $code): HmallProduct
+    private function createProduct(string $code, array $attributes = []): HmallProduct
     {
-        return HmallProduct::unguarded(fn () => HmallProduct::create([
+        return HmallProduct::unguarded(fn () => HmallProduct::create(array_merge([
             'brand' => 'UNIQLO',
             'name' => "測試商品 {$code}",
             'code' => $code,
@@ -144,6 +207,6 @@ class HmallProductStyleHintDedupTest extends TestCase
             'min_price' => 490,
             'lowest_record_price' => 490,
             'highest_record_price' => 490,
-        ]));
+        ], $attributes)));
     }
 }

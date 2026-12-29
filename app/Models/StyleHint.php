@@ -41,6 +41,11 @@ class StyleHint extends Model
         'detected_items' => 'array',
     ];
 
+    /**
+     * 算 outfitKeySql 時只讀小索引，不讀整列穿搭。放在 select 後面的查詢提示裡用。
+     */
+    public const OUTFIT_KEY_INDEX_HINT = 'INDEX(style_hints `style_hints_id_source_outfit_id_index`)';
+
     protected static function booted(): void
     {
         static::saving(function (self $styleHint) {
@@ -117,7 +122,7 @@ class StyleHint extends Model
         return (int) DB::table('style_hint_items as items')
             ->join('style_hints', 'style_hints.id', '=', 'items.style_hint_id')
             ->where('items.code', $code)
-            ->selectRaw('count(distinct '.self::outfitKeySql().') as aggregate')
+            ->selectRaw('/*+ '.self::OUTFIT_KEY_INDEX_HINT.' */ count(distinct '.self::outfitKeySql().') as aggregate')
             ->value('aggregate');
     }
 
