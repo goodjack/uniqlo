@@ -10,8 +10,9 @@ use Sentry\EventHint;
 use Throwable;
 
 /**
- * 送到錯誤追蹤前遮掉兩種東西：
+ * 送到錯誤追蹤前遮掉這些東西：
  * - 資料庫錯誤的訊息會帶著查詢參數與資料值，只留帶 ? 的 SQL 與錯誤代碼。
+ * - 例外自帶的附加資料（例如畫面出錯時附上的畫面變數）可能含使用者輸入，整段不送。
  * - 有些設定的網址本身就是憑證（拿到就能發通知、回報排程狀態），連線失敗時會出現在
  *   例外訊息與 log 裡，換成 [Filtered]。
  */
@@ -22,6 +23,8 @@ final class SentryEventScrubber
     public static function beforeSend(Event $event, ?EventHint $hint = null): Event
     {
         self::replaceDatabaseMessages($event, $hint?->exception);
+
+        $event->setExtra(array_diff_key($event->getExtra(), ['exception_context' => true]));
 
         $secrets = self::secrets();
 
@@ -42,22 +45,28 @@ final class SentryEventScrubber
     }
 
     /**
-     * 事件裡的例外跟例外鏈同順序，第 0 個是最外層。
+     * 外層例外（例如畫面裡查詢出錯時的 ViewException）的訊息也會整段帶著原始訊息，
+     * 所以替換每一層例外裡出現的原始訊息，不只資料庫那幾層。
      */
     private static function replaceDatabaseMessages(Event $event, ?Throwable $exception): void
     {
-        foreach ($event->getExceptions() as $sent) {
-            if ($exception === null) {
-                return;
-            }
+        $replacements = [];
 
+        for (; $exception !== null; $exception = $exception->getPrevious()) {
             $message = self::databaseMessage($exception);
 
-            if ($message !== null) {
-                $sent->setValue($message);
+            if ($message !== null && $exception->getMessage() !== '') {
+                $replacements[$exception->getMessage()] = $message;
             }
+        }
 
-            $exception = $exception->getPrevious();
+        if ($replacements === []) {
+            return;
+        }
+
+        foreach ($event->getExceptions() as $sent) {
+            // strtr 先比對最長的字串，含著內層訊息的外層訊息會整段換掉
+            $sent->setValue(strtr($sent->getValue(), $replacements));
         }
     }
 
