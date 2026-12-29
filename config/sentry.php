@@ -100,8 +100,8 @@ return [
         // log 的內容與附帶資料可能帶著資料值，預設不記
         'logs' => env('SENTRY_BREADCRUMBS_LOGS_ENABLED', false),
 
-        // Capture Laravel cache events (hits, writes etc.) as breadcrumbs
-        'cache' => env('SENTRY_BREADCRUMBS_CACHE_ENABLED', true),
+        // 快取鍵可能含由使用者資料算出的值，預設不記
+        'cache' => env('SENTRY_BREADCRUMBS_CACHE_ENABLED', false),
 
         // Capture Livewire components like routes as breadcrumbs
         'livewire' => env('SENTRY_BREADCRUMBS_LIVEWIRE_ENABLED', true),

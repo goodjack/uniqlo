@@ -102,6 +102,9 @@ class ErrorTrackingTest extends TestCase
         foreach (['session-value', 'Bearer abc', '203.0.113.9', '198.51.100.7', 'secret note', 'shirt', 'referer-word'] as $value) {
             $this->assertStringNotContainsString($value, $sent);
         }
+
+        // 快取鍵可能含由使用者資料算出的值；監聽在開機時就掛好，這裡只能確認設定
+        $this->assertFalse(config('sentry.breadcrumbs.cache'));
     }
 
     /**
